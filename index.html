@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Jumping Block</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #f0f0f0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+        }
+        canvas {
+            border: 1px solid black;
+            background-color: white;
+        }
+        #ui-container {
+            position: relative;
+        }
+        .button {
+            position: absolute;
+            background-color: #4CAF50;
+            border: none;
+            color: white;
+            padding: 15px 32px;
+            text-align: center;
+            text-decoration: none;
+            display: inline-block;
+            font-size: 16px;
+            margin: 4px 2px;
+            cursor: pointer;
+            border-radius: 8px;
+        }
+    </style>
+</head>
+<body>
+    <div id="ui-container">
+        <canvas id="gameCanvas" width="800" height="400"></canvas>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        let gameState = 'mainMenu'; // mainMenu, playing, gameOver, changeSkin
+        let player, spikes, score, playerColor;
+        const availableSkins = ['blue', 'green', 'purple', 'orange', 'cyan', '#FFD700']; // Added gold
+
+        // --- START: Audio Code ---
+        function createAudio(src) {
+            const audio = new Audio();
+            audio.src = src;
+            return audio;
+        }
+        
+        /* 
+        IMPORTANT: Replace these placeholder file names with your audio files.
+        */
+        const music = createAudio('music.mp3'); 
+        music.loop = true;
+        music.volume = 0.5;
+
+        const jumpSound = createAudio('jump.wav');
+        const explosionSound = createAudio('explosion.wav');
+        const clickSound = createAudio('click.wav');
+
+        function playSound(sound) {
+            sound.currentTime = 0;
+            sound.play();
+        }
+        // --- END: Audio Code ---
+
+        // Player settings
+        const playerWidth = 50;
+        const playerHeight = 50;
+        let playerX = 100;
+        let playerY = canvas.height - playerHeight;
+        let playerYVelocity = 0;
+        const gravity = 0.6;
+        const jumpStrength = -15;
+
+        // Spike settings
+        const spikeWidth = 40;
+        const spikeHeight = 40;
+        const spikeSpeed = 5;
+        
+        // Parallax Background Code
+        function createCheckerboard(size, color1, color2) {
+            const checkerboardCanvas = document.createElement('canvas');
+            checkerboardCanvas.width = size * 2;
+            checkerboardCanvas.height = size * 2;
+            const checkerboardCtx = checkerboardCanvas.getContext('2d');
+            checkerboardCtx.fillStyle = color1;
+            checkerboardCtx.fillRect(0, 0, size, size);
+            checkerboardCtx.fillRect(size, size, size, size);
+            checkerboardCtx.fillStyle = color2;
+            checkerboardCtx.fillRect(size, 0, size, size);
+            checkerboardCtx.fillRect(0, size, size, size);
+            return checkerboardCanvas;
+        }
+
+        const bgPatternCanvas1 = createCheckerboard(20, '#e0e0e0', '#d0d0d0');
+        const bgPatternCanvas2 = createCheckerboard(40, '#c0c0c0', '#b0b0b0');
+        const bgLayer1 = { canvas: bgPatternCanvas1, x: 0, speed: 1 };
+        const bgLayer2 = { canvas: bgPatternCanvas2, x: 0, speed: 2.5 };
+        const backgroundLayers = [bgLayer2, bgLayer1];
+
+        function updateBackground() {
+            backgroundLayers.forEach(layer => {
+                layer.x -= layer.speed;
+                if (layer.x < -canvas.width) {
+                    layer.x = 0;
+                }
+            });
+        }
+
+        function drawBackground() {
+            ctx.fillStyle = '#f0f8ff';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            backgroundLayers.forEach(layer => {
+                const pattern = ctx.createPattern(layer.canvas, 'repeat');
+                ctx.fillStyle = pattern;
+                ctx.save();
+                ctx.translate(layer.x, 0);
+                ctx.fillRect(0, 0, canvas.width * 2, canvas.height);
+                ctx.restore();
+            });
+        }
+
+        function initializeGame() {
+            player = {
+                x: playerX,
+                y: playerY,
+                width: playerWidth,
+                height: playerHeight,
+                color: playerColor || 'blue',
+                isJumping: false
+            };
+            spikes = [];
+            score = 0;
+            spawnSpike();
+        }
+
+        function spawnSpike() {
+            spikes.push({
+                x: canvas.width,
+                y: canvas.height - spikeHeight,
+                width: spikeWidth,
+                height: spikeHeight
+            });
+        }
+
+        function handleJump(event) {
+            if (gameState === 'playing' && !player.isJumping) {
+                playerYVelocity = jumpStrength;
+                player.isJumping = true;
+                playSound(jumpSound);
+            }
+        }
+
+        canvas.addEventListener('click', handleJump);
+
+        function update() {
+            if (gameState !== 'playing') return;
+            updateBackground();
+            playerYVelocity += gravity;
+            player.y += playerYVelocity;
+            if (player.y > canvas.height - player.height) {
+                player.y = canvas.height - player.height;
+                playerYVelocity = 0;
+                player.isJumping = false;
+            }
+            for (let i = spikes.length - 1; i >= 0; i--) {
+                spikes[i].x -= spikeSpeed;
+                if (spikes[i].x + spikes[i].width < 0) {
+                    spikes.splice(i, 1);
+                    score++;
+                    spawnSpike();
+                }
+                if (
+                    player.x < spikes[i].x + spikes[i].width &&
+                    player.x + player.width > spikes[i].x &&
+                    player.y < spikes[i].y + spikes[i].height &&
+                    player.y + player.height > spikes[i].y
+                ) {
+                    playSound(explosionSound);
+                    music.pause();
+                    music.currentTime = 0;
+                    gameState = 'gameOver';
+                }
+            }
+        }
+
+        function drawMainMenu() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.font = '50px Arial';
+            ctx.fillStyle = 'black';
+            ctx.textAlign = 'center';
+            ctx.fillText('Jumping Block', canvas.width / 2, canvas.height / 2 - 100);
+
+            // Play Button
+            ctx.fillStyle = '#4CAF50';
+            ctx.fillRect(canvas.width / 2 - 100, canvas.height / 2 - 25, 200, 50);
+            ctx.fillStyle = 'white';
+            ctx.font = '30px Arial';
+            ctx.fillText('Play', canvas.width / 2, canvas.height / 2 + 10);
+
+            // Change Skin Button
+            ctx.fillStyle = '#008CBA';
+            ctx.fillRect(canvas.width / 2 - 100, canvas.height / 2 + 50, 200, 50);
+            ctx.fillStyle = 'white';
+            ctx.fillText('Change Skin', canvas.width / 2, canvas.height / 2 + 85);
+
+            // Current Skin Preview
+            ctx.fillStyle = 'black';
+            ctx.font = '16px Arial';
+            ctx.fillText('Current Skin:', canvas.width / 2 - 40, canvas.height / 2 + 130);
+            ctx.fillStyle = playerColor || 'blue';
+            ctx.fillRect(canvas.width / 2 + 30, canvas.height / 2 + 112, 25, 25);
+            ctx.strokeStyle = 'black';
+            ctx.strokeRect(canvas.width / 2 + 30, canvas.height / 2 + 112, 25, 25);
+        }
+
+        // --- NEW SCENE FOR CHANGING SKIN ---
+        function drawChangeSkinMenu() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.font = '50px Arial';
+            ctx.fillStyle = 'black';
+            ctx.textAlign = 'center';
+            ctx.fillText('Choose Your Color', canvas.width / 2, 80);
+
+            // Draw color options
+            const boxSize = 60;
+            const gap = 20;
+            const totalWidth = (availableSkins.length * boxSize) + ((availableSkins.length - 1) * gap);
+            let startX = (canvas.width - totalWidth) / 2;
+            let startY = canvas.height / 2 - boxSize / 2;
+
+            availableSkins.forEach(color => {
+                ctx.fillStyle = color;
+                ctx.fillRect(startX, startY, boxSize, boxSize);
+                ctx.strokeStyle = 'black';
+                ctx.strokeRect(startX, startY, boxSize, boxSize);
+                startX += boxSize + gap;
+            });
+
+            // Back Button
+            ctx.fillStyle = '#f44336';
+            ctx.fillRect(canvas.width / 2 - 100, canvas.height - 100, 200, 50);
+            ctx.fillStyle = 'white';
+            ctx.font = '30px Arial';
+            ctx.fillText('Back', canvas.width / 2, canvas.height - 65);
+        }
+
+        function drawGame() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            drawBackground();
+            ctx.fillStyle = player.color;
+            ctx.fillRect(player.x, player.y, player.width, player.height);
+            ctx.fillStyle = 'red';
+            spikes.forEach(spike => {
+                ctx.beginPath();
+                ctx.moveTo(spike.x, spike.y + spike.height);
+                ctx.lineTo(spike.x + spike.width / 2, spike.y);
+                ctx.lineTo(spike.x + spike.width, spike.y + spike.height);
+                ctx.closePath();
+                ctx.fill();
+            });
+            ctx.fillStyle = 'black';
+            ctx.font = '24px Arial';
+            ctx.textAlign = 'left';
+            ctx.fillText('Score: ' + score, 10, 30);
+        }
+
+        function drawGameOver() {
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.font = '50px Arial';
+            ctx.fillStyle = 'white';
+            ctx.textAlign = 'center';
+            ctx.fillText('Game Over', canvas.width / 2, canvas.height / 2 - 100);
+            ctx.font = '30px Arial';
+            ctx.fillText('Score: ' + score, canvas.width / 2, canvas.height / 2 - 50);
+            ctx.fillStyle = '#4CAF50';
+            ctx.fillRect(canvas.width / 2 - 100, canvas.height / 2, 200, 50);
+            ctx.fillStyle = 'white';
+            ctx.fillText('Continue', canvas.width / 2, canvas.height / 2 + 35);
+            ctx.fillStyle = '#f44336';
+            ctx.fillRect(canvas.width / 2 - 100, canvas.height / 2 + 75, 200, 50);
+            ctx.fillStyle = 'white';
+            ctx.fillText('Exit', canvas.width / 2, canvas.height / 2 + 110);
+        }
+
+        function handleMenuClick(event) {
+            const rect = canvas.getBoundingClientRect();
+            const x = event.clientX - rect.left;
+            const y = event.clientY - rect.top;
+
+            if (gameState === 'mainMenu') {
+                // Play Button
+                if (x > canvas.width / 2 - 100 && x < canvas.width / 2 + 100 && y > canvas.height / 2 - 25 && y < canvas.height / 2 + 25) {
+                    playSound(clickSound);
+                    music.play();
+                    gameState = 'playing';
+                    initializeGame();
+                }
+                // Change Skin Button
+                if (x > canvas.width / 2 - 100 && x < canvas.width / 2 + 100 && y > canvas.height / 2 + 50 && y < canvas.height / 2 + 100) {
+                    playSound(clickSound);
+                    gameState = 'changeSkin'; // Go to the change skin scene
+                }
+            } else if (gameState === 'changeSkin') {
+                // Handle clicks on color swatches
+                const boxSize = 60;
+                const gap = 20;
+                const totalWidth = (availableSkins.length * boxSize) + ((availableSkins.length - 1) * gap);
+                let startX = (canvas.width - totalWidth) / 2;
+                let startY = canvas.height / 2 - boxSize / 2;
+
+                for (let i = 0; i < availableSkins.length; i++) {
+                    if (x > startX && x < startX + boxSize && y > startY && y < startY + boxSize) {
+                        playerColor = availableSkins[i];
+                        playSound(clickSound);
+                        gameState = 'mainMenu'; // Return to main menu after selection
+                        return;
+                    }
+                    startX += boxSize + gap;
+                }
+
+                // Handle Back Button click
+                if (x > canvas.width / 2 - 100 && x < canvas.width / 2 + 100 && y > canvas.height - 100 && y < canvas.height - 50) {
+                    playSound(clickSound);
+                    gameState = 'mainMenu';
+                }
+            } else if (gameState === 'gameOver') {
+                // Continue Button
+                if (x > canvas.width / 2 - 100 && x < canvas.width / 2 + 100 && y > canvas.height / 2 && y < canvas.height / 2 + 50) {
+                    playSound(clickSound);
+                    music.play();
+                    gameState = 'playing';
+                    initializeGame();
+                }
+                // Exit Button
+                if (x > canvas.width / 2 - 100 && x < canvas.width / 2 + 100 && y > canvas.height / 2 + 75 && y < canvas.height / 2 + 125) {
+                    playSound(clickSound);
+                    gameState = 'mainMenu';
+                }
+            }
+        }
+
+        canvas.addEventListener('click', handleMenuClick);
+
+        function gameLoop() {
+            if (gameState === 'mainMenu') {
+                drawMainMenu();
+            } else if (gameState === 'playing') {
+                update();
+                drawGame();
+            } else if (gameState === 'gameOver') {
+                drawGameOver();
+            } else if (gameState === 'changeSkin') {
+                drawChangeSkinMenu(); // Draw the new scene
+            }
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Explosion (simple particle effect)
+        let particles = [];
+        function createExplosion(x, y) {
+            for (let i = 0; i < 50; i++) {
+                particles.push({
+                    x: x,
+                    y: y,
+                    vx: (Math.random() - 0.5) * 10,
+                    vy: (Math.random() - 0.5) * 10,
+                    size: Math.random() * 5 + 2,
+                    alpha: 1
+                });
+            }
+        }
+
+        function updateAndDrawParticles() {
+            for (let i = particles.length - 1; i >= 0; i--) {
+                let p = particles[i];
+                p.x += p.vx;
+                p.y += p.vy;
+                p.alpha -= 0.02;
+                if (p.alpha <= 0) {
+                    particles.splice(i, 1);
+                }
+                ctx.globalAlpha = p.alpha;
+                ctx.fillStyle = player.color;
+                ctx.fillRect(p.x, p.y, p.size, p.size);
+                ctx.globalAlpha = 1;
+            }
+        }
+        
+        let originalDrawGameOver = drawGameOver;
+        drawGameOver = function() {
+            if (gameState === 'gameOver' && particles.length === 0) {
+                 createExplosion(player.x + player.width / 2, player.y + player.height / 2);
+            }
+            originalDrawGameOver();
+            if (gameState === 'gameOver') {
+                updateAndDrawParticles();
+            }
+        };
+
+        gameLoop();
+    </script>
+</body>
+</html>
